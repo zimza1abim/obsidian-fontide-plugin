@@ -25,7 +25,7 @@ export default class FontidePlugin extends Plugin {
 	async onload(): Promise<void> {
 		const stored: unknown = await this.loadData();
 		this.config = normalizeSettings(stored);
-		this.runtime = new StyleRuntime(this.app);
+		this.runtime = new StyleRuntime(this.app, () => this.tab?.containerEl.ownerDocument);
 
 		this.tab = new FontideSettingTab(this.app, this);
 		this.addSettingTab(this.tab);
@@ -111,6 +111,11 @@ export default class FontidePlugin extends Plugin {
 		return true;
 	}
 
+	/** Applies the font to windows opened since the last apply. */
+	syncWindows(): void {
+		this.runtime.sync();
+	}
+
 	refreshStyle(): void {
 		this.runtime.refresh(this.config);
 	}
@@ -194,8 +199,7 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	private refreshTab(): void {
-		const view: { render(): void } | null = this.tab;
-		view?.render();
+		this.tab?.refresh();
 	}
 
 	private watchFile(changed: string): void {

@@ -1,6 +1,6 @@
 {
 	"name": "fontide",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"description": "One font across Obsidian, with independent sizes and synthesized styles.",
 	"main": "main.js",
 	"scripts": {
@@ -11,7 +11,10 @@
 		"version": "node version-bump.mjs && git add manifest.json versions.json"
 	},
 	"keywords": [],
-	"author": { "name": "zimza1abim", "url": "https://github.com/zimza1abim" },
+	"author": {
+		"name": "zimza1abim",
+		"url": "https://github.com/zimza1abim"
+	},
 	"license": "MIT",
 	"devDependencies": {
 		"@types/node": "^16.11.6",

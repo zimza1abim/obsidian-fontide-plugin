@@ -8,6 +8,9 @@ export const FONT_STACK = `"${FONT_FAMILY}", "Apple Color Emoji", "Segoe UI Emoj
 const ICON_GUARD =
 	":not(.codicon):not(.fa):not(.fas):not(.far):not(.fab):not(.material-icons):not(.material-symbols-outlined)";
 
+/** Font picker rows show their own font, so the global family must not reach them. */
+const PREVIEW_GUARD = ":not(.fontide-picker-name)";
+
 /**
  * Heading sizes between the title size (H1) and the body size (H6).
  * Steps follow a geometric progression so each level keeps a similar ratio
@@ -92,7 +95,7 @@ export function buildStylesheet(raw: unknown): string {
 	]);
 
 	const textFace = declarationBlock(
-		`body,\nbody :not(svg):not(svg *)${ICON_GUARD}`,
+		`body,\nbody :not(svg):not(svg *)${ICON_GUARD}${PREVIEW_GUARD}`,
 		[
 			[`\tfont-family: ${FONT_STACK} !important;`, `\tfont-synthesis: ${synthesisValue(settings)} !important;`],
 			["\tfont-variant-emoji: normal !important;"],
@@ -121,7 +124,7 @@ export function buildStylesheet(raw: unknown): string {
 	}
 
 	const menu = declarationBlock(
-		".workspace-drawer,\n.workspace-ribbon,\n.menu,\n.suggestion-container,\n.nav-file-title,\n.nav-file-title-content,\n.nav-folder-title,\n.nav-folder-title-content,\n.workspace-drawer .tree-item,\n.setting-item-name,\n.setting-item-description,\n.vertical-tab-nav-item",
+		".workspace-drawer,\n.workspace-ribbon,\n.menu,\n.suggestion-container,\n.nav-file-title,\n.nav-file-title-content,\n.nav-folder-title,\n.nav-folder-title-content,\n.workspace-drawer .tree-item,\n.setting-item-name:not(.fontide-card > .setting-item-heading *),\n.setting-item-description,\n.vertical-tab-nav-item",
 		[["\tfont-size: var(--font-ui-small) !important;"]]
 	);
 

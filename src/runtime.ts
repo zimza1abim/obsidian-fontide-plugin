@@ -23,6 +23,11 @@ function describeError(err: unknown): string {
 	return String(err);
 }
 
+/** False once the window is closed; its document then has no defaultView. */
+function isLive(doc: Document): boolean {
+	return Boolean(doc.head && doc.defaultView && !doc.defaultView.closed);
+}
+
 function cssSource(resource: string): string {
 	return `url(${JSON.stringify(resource)})`;
 }
@@ -41,7 +46,8 @@ export class StyleRuntime {
 	private revision = 0;
 	private disposed = false;
 
-	constructor(private app: App) {}
+	/** `settingsDocument` is where the settings tab lives: Obsidian can open it in a window of its own. */
+	constructor(private app: App, private settingsDocument: () => Document | undefined) {}
 
 	private get vaultFs() {
 		const { adapter } = this.app.vault;
@@ -130,15 +136,17 @@ export class StyleRuntime {
 				if (doc?.head) docs.add(doc);
 			});
 		}
+		const settingsDoc = this.settingsDocument();
+		if (settingsDoc && isLive(settingsDoc)) docs.add(settingsDoc);
 		for (const doc of this.hosts.keys()) {
-			if (doc.defaultView && !doc.defaultView.closed && doc.head) docs.add(doc);
+			if (isLive(doc)) docs.add(doc);
 		}
 		return [...docs];
 	}
 
 	private prune(): void {
 		for (const [doc, host] of this.hosts) {
-			if (doc.defaultView && doc.defaultView.closed) {
+			if (!isLive(doc)) {
 				this.detachCss(host);
 				this.hosts.delete(doc);
 			}

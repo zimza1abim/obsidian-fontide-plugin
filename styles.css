@@ -157,7 +157,7 @@
 	transition: background var(--fontide-dur-dot) var(--fontide-ease);
 }
 
-.fontide-settings .fontide-hero.is-off .fontide-dot {
+.fontide-settings .fontide-hero-top.is-off .fontide-dot {
 	background: var(--fontide-muted);
 }
 
@@ -604,6 +604,79 @@
 
 .fontide-settings .fontide-ghost:active {
 	transform: scale(0.97);
+}
+
+/* Obsidian 1.13+ draws the cards as native setting groups. These rules strip
+   the native row and group chrome so the cards match the display() layout. */
+
+.fontide-settings:has(> .fontide-card) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+	/* The tab has a fixed height; auto rows would squash the clipped hero card. */
+	grid-auto-rows: max-content;
+	gap: 10px;
+	align-content: start;
+	align-items: start;
+}
+
+.fontide-settings > .setting-group.fontide-card {
+	--setting-items-background: transparent;
+	--setting-items-border-width: 0px;
+	--setting-items-radius: 0px;
+	--setting-items-padding-x: 0px;
+	--setting-items-padding-y: 0px;
+	--setting-items-divider-color: color-mix(in srgb, var(--fontide-border) 55%, transparent);
+	max-width: none;
+	margin: 0;
+}
+
+.fontide-settings > .setting-group.fontide-hero {
+	grid-column: 1 / -1;
+}
+
+.fontide-settings .fontide-card > .setting-item-heading {
+	padding: 0;
+	margin: 0 0 8px;
+}
+
+.fontide-settings .fontide-card > .setting-item-heading .setting-item-name {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--fontide-muted);
+}
+
+.fontide-settings .setting-item.fontide-row {
+	display: block;
+}
+
+.fontide-settings .setting-item.fontide-row > * {
+	margin-inline-end: 0;
+}
+
+.fontide-settings .fontide-hero > .setting-items {
+	display: flex;
+	flex-wrap: wrap;
+	padding-bottom: 6px;
+}
+
+.fontide-settings .fontide-hero .setting-item.fontide-row {
+	flex: 1 1 100%;
+	min-width: 0;
+}
+
+.fontide-settings .fontide-hero .setting-item.fontide-row::before {
+	content: none;
+}
+
+.fontide-settings .fontide-hero .setting-item.fontide-row:has(> .fontide-preview) {
+	border-bottom: 1px dashed var(--fontide-border);
+}
+
+.fontide-settings .fontide-hero .setting-item.fontide-row:has(> .fontide-bar-row) {
+	flex: 1 1 170px;
+	padding: 10px 14px 8px;
 }
 
 .fontide-settings .fontide-footnote {

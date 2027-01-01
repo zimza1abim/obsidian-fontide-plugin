@@ -101,3 +101,9 @@ test("malformed settings cannot inject selectors or values into the CSS", () => 
 	assert.match(css, /--font-text-size: 20px !important/);
 	assert.match(css, /--font-normal: 400 !important/);
 });
+
+test("the global family leaves font picker names alone so they can show their own font", () => {
+	const css = buildStylesheet(null);
+	const rule = css.split("}").find((block) => block.includes("body :not(svg)"));
+	assert.match(rule, /:not\(\.fontide-picker-name\) \{/);
+});
