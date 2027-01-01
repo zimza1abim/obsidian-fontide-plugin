@@ -1,9 +1,9 @@
 {
 	"id": "fontide",
 	"name": "Fontide",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"minAppVersion": "1.7.0",
-	"description": "Apply one font across notes, code, menus, and settings, with separate body, title, and menu sizes.",
+	"description": "Apply a single font across notes, code, menus, and settings, with separate body, title, and menu sizes.",
 	"author": "zimza1abim",
 	"authorUrl": "https://github.com/zimza1abim",
 	"isDesktopOnly": false

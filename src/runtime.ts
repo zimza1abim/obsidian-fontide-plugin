@@ -3,6 +3,8 @@ import type { FontideSettings } from "./settings";
 import { buildStylesheet, FONT_FAMILY } from "./style";
 
 const STYLE_ELEMENT_ID = "fontide-style";
+const STYLE_TAG = "style";
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const FACE_DESCRIPTORS: FontFaceDescriptors = { weight: "400", style: "normal", display: "swap" };
 
 interface Host {
@@ -12,19 +14,10 @@ interface Host {
 	css: string;
 }
 
-interface FontSetLike {
-	add?: (face: FontFace) => unknown;
-	delete?: (face: FontFace) => unknown;
-}
-
 export type ApplyOutcome =
 	| { status: "applied" }
 	| { status: "stale" }
 	| { status: "failed"; reason: "missing" | "load"; detail?: string };
-
-function fontSet(doc: Document): FontSetLike {
-	return doc.fonts as unknown as FontSetLike;
-}
 
 function describeError(err: unknown): string {
 	return String(err);
@@ -173,7 +166,7 @@ export class StyleRuntime {
 			}
 			if (revision !== this.revision) return;
 			host.face = face;
-			if (face) fontSet(doc).add?.(face);
+			if (face) doc.fonts.add(face);
 			this.writeCss(doc, host);
 		}
 	}
@@ -184,7 +177,7 @@ export class StyleRuntime {
 			const face = await this.createFace(doc, source);
 			if (revision !== this.revision) return;
 			host.face = face;
-			if (face) fontSet(doc).add?.(face);
+			if (face) doc.fonts.add(face);
 		}
 		this.writeCss(doc, host);
 	}
@@ -204,7 +197,7 @@ export class StyleRuntime {
 
 	private removeFaces(): void {
 		for (const [doc, host] of this.hosts) {
-			if (host.face) fontSet(doc).delete?.(host.face);
+			if (host.face) doc.fonts.delete(host.face);
 			host.face = null;
 		}
 	}
@@ -237,14 +230,28 @@ export class StyleRuntime {
 			}
 		}
 		if (!host.element) {
-			const element = doc.createElement("style");
-			element.id = STYLE_ELEMENT_ID;
-			element.setAttribute("data-fontide", "css");
-			doc.head.appendChild(element);
-			host.element = element;
+			host.element = this.createStyleElement(doc);
 		}
 		host.element.textContent = text;
 		host.css = text;
+	}
+
+	/**
+	 * Builds the fallback style element through Obsidian's createEl helper so
+	 * it lands in the target window's document (pop-outs and mobile sidebar
+	 * documents included). Windows without the helper get a namespace-aware
+	 * element created directly in that same document.
+	 */
+	private createStyleElement(doc: Document): HTMLStyleElement {
+		const head = doc.head;
+		if (typeof head.createEl === "function") {
+			return head.createEl(STYLE_TAG, { attr: { id: STYLE_ELEMENT_ID, "data-fontide": "css" } });
+		}
+		const element = doc.createElementNS(XHTML_NAMESPACE, STYLE_TAG) as HTMLStyleElement;
+		element.id = STYLE_ELEMENT_ID;
+		element.setAttribute("data-fontide", "css");
+		head.appendChild(element);
+		return element;
 	}
 
 	/**

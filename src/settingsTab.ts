@@ -40,6 +40,12 @@ const ICON_RELOAD = "refresh-cw";
 const ICON_TRASH = "trash-2";
 
 export class FontideSettingTab extends PluginSettingTab {
+	// Obsidian 1.7–1.12 call display(). The 1.13 typings mark that member
+	// deprecated in favour of getSettingDefinitions, which older app versions
+	// do not have, so the classic entry point is kept as an own property.
+	readonly display = (): void => {
+		this.render();
+	};
 	private sampleEl: HTMLElement | null = null;
 	private previewEl: HTMLElement | null = null;
 	private heroEl: HTMLElement | null = null;
@@ -52,7 +58,7 @@ export class FontideSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
-	display(): void {
+	render(): void {
 		this.clearTimers();
 		const { containerEl } = this;
 		const t: Label = (key, params) => this.plugin.text(key, params);
@@ -72,7 +78,7 @@ export class FontideSettingTab extends PluginSettingTab {
 	}
 
 	private rerender(): void {
-		this.display();
+		this.render();
 	}
 
 	private renderHero(parent: HTMLElement, t: Label): void {

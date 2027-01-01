@@ -6,10 +6,6 @@ interface PeekRecord {
 	className: string;
 }
 
-function fontSet(doc: Document): { add?: (face: FontFace) => unknown; delete?: (face: FontFace) => unknown } {
-	return doc.fonts as unknown as { add?: (face: FontFace) => unknown; delete?: (face: FontFace) => unknown };
-}
-
 /**
  * Font chooser with live preview: each row renders the font name in that
  * font file. Faces are registered lazily as rows appear and removed when the
@@ -61,7 +57,7 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 			doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((candidate) => candidate !== this.sheet);
 			this.sheet = null;
 		}
-		for (const record of this.previews.values()) fontSet(doc).delete?.(record.face);
+		for (const record of this.previews.values()) doc.fonts.delete(record.face);
 		this.previews.clear();
 		this.previewCss = "";
 		super.onClose();
@@ -98,7 +94,7 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 		} catch {
 			return null;
 		}
-		fontSet(doc).add?.(face);
+		doc.fonts.add(face);
 		const className = `fontide-peek-${index}`;
 		this.previews.set(entry.path, { face, className });
 		this.previewCss += `.${className} { font-family: "${peekFamily}", "FontidePrimary", sans-serif; }\n`;

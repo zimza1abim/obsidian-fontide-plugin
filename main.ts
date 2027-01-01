@@ -194,7 +194,8 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	private refreshTab(): void {
-		this.tab?.display();
+		const view: { render(): void } | null = this.tab;
+		view?.render();
 	}
 
 	private watchFile(changed: string): void {
