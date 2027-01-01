@@ -1,0 +1,633 @@
+/* Fontide settings page. Every rule is scoped to .fontide-settings or a
+   plugin-prefixed class so Obsidian's own UI is never touched. */
+
+.fontide-settings {
+	--fontide-card: var(--background-secondary);
+	--fontide-border: var(--background-modifier-border);
+	--fontide-accent: var(--interactive-accent);
+	--fontide-accent-ink: var(--text-on-accent, var(--text-normal));
+	--fontide-text: var(--text-normal);
+	--fontide-muted: var(--text-muted);
+	--fontide-danger: var(--text-error, #ff6b6b);
+	--fontide-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+	--fontide-radius: var(--radius-l, 12px);
+	--fontide-pad: 14px;
+}
+
+@keyframes fontide-rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes fontide-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes fontide-flash {
+	0% {
+		opacity: 0.55;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+.fontide-settings .fontide-shell {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-width: 920px;
+}
+
+.fontide-settings .fontide-rise {
+	animation: fontide-rise 0.38s var(--fontide-ease) both;
+}
+
+.fontide-settings .fontide-d1 {
+	animation-delay: 0.04s;
+}
+
+.fontide-settings .fontide-d2 {
+	animation-delay: 0.1s;
+}
+
+.fontide-settings .fontide-d3 {
+	animation-delay: 0.16s;
+}
+
+.fontide-settings .fontide-d4 {
+	animation-delay: 0.22s;
+}
+
+.fontide-settings .fontide-card {
+	position: relative;
+	min-width: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--fontide-border);
+	border-radius: var(--fontide-radius);
+	background: var(--fontide-card);
+	padding: var(--fontide-pad);
+	transition:
+		border-color 0.2s var(--fontide-ease),
+		box-shadow 0.2s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-card:hover {
+	border-color: color-mix(in srgb, var(--fontide-accent) 55%, var(--fontide-border));
+}
+
+.fontide-settings .fontide-hero {
+	padding: 0;
+	overflow: hidden;
+}
+
+.fontide-settings .fontide-hero-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 12px 14px;
+	border-bottom: 1px solid var(--fontide-border);
+}
+
+.fontide-settings .fontide-font-id {
+	flex: 1 1 150px;
+	min-width: 0;
+}
+
+.fontide-settings .fontide-font-name {
+	font-weight: 650;
+	font-size: 14px;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--fontide-text);
+	transition: opacity 0.18s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-font-name.is-muted {
+	color: var(--fontide-muted);
+	font-weight: 500;
+}
+
+.fontide-settings .fontide-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11px;
+	color: var(--fontide-muted);
+	margin-top: 2px;
+}
+
+.fontide-settings .fontide-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--fontide-accent);
+	transition: background 0.25s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-hero.is-off .fontide-dot {
+	background: var(--fontide-muted);
+}
+
+.fontide-settings .fontide-actions {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	border: 1px solid var(--fontide-border);
+	border-radius: 9px;
+	padding: 2px;
+	background: color-mix(in srgb, var(--fontide-card) 70%, transparent);
+}
+
+.fontide-settings .fontide-act {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font: inherit;
+	font-size: 11.5px;
+	color: var(--fontide-text);
+	border: 0;
+	background: transparent;
+	border-radius: 7px;
+	padding: 5px 9px;
+	cursor: pointer;
+	box-shadow: none;
+	height: auto;
+	transition:
+		background 0.16s var(--fontide-ease),
+		transform 0.1s var(--fontide-ease),
+		color 0.16s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-act:hover {
+	background: color-mix(in srgb, var(--fontide-accent) 14%, transparent);
+}
+
+.fontide-settings .fontide-act:active {
+	transform: scale(0.96);
+}
+
+.fontide-settings .fontide-act.fontide-primary {
+	background: var(--fontide-accent);
+	color: var(--fontide-accent-ink);
+	font-weight: 650;
+}
+
+.fontide-settings .fontide-act.fontide-primary:hover {
+	filter: brightness(1.08);
+}
+
+.fontide-settings .fontide-act.fontide-danger:hover {
+	background: color-mix(in srgb, var(--fontide-danger) 16%, transparent);
+	color: var(--fontide-danger);
+}
+
+.fontide-settings .fontide-act svg {
+	width: 13px;
+	height: 13px;
+	stroke: currentColor;
+	fill: none;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform 0.5s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-act.is-spin svg {
+	animation: fontide-spin 0.6s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-flash {
+	position: absolute;
+	inset: 0;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--fontide-accent) 40%, transparent);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.fontide-settings .fontide-act.is-did .fontide-flash {
+	animation: fontide-flash 0.5s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-preview {
+	padding: 16px 14px 12px;
+	position: relative;
+}
+
+.fontide-settings .fontide-kicker {
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--fontide-muted);
+	margin-bottom: 6px;
+}
+
+.fontide-settings .fontide-sample {
+	font-size: var(--sample-body, 20px);
+	line-height: 1.3;
+	transition:
+		font-size 0.12s linear,
+		opacity 0.25s var(--fontide-ease),
+		filter 0.25s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-sample-title {
+	display: block;
+	font-size: var(--sample-title, 30px);
+	font-weight: 650;
+	line-height: 1.15;
+	margin-bottom: 2px;
+}
+
+.fontide-settings .fontide-sample-line {
+	margin-top: 4px;
+}
+
+.fontide-settings .fontide-sample-quote {
+	margin-top: 4px;
+	color: var(--fontide-muted);
+	font-size: 0.72em;
+}
+
+.fontide-settings .fontide-sample code {
+	font-size: 0.82em;
+	padding: 1px 5px;
+	border-radius: 5px;
+	border: 1px solid var(--fontide-border);
+	background: color-mix(in srgb, var(--fontide-card) 80%, transparent);
+}
+
+.fontide-settings .fontide-sample em {
+	opacity: 0.9;
+}
+
+.fontide-settings .fontide-sample.is-dim {
+	opacity: 0.35;
+	filter: saturate(0.6);
+}
+
+.fontide-settings .fontide-sample.is-loading {
+	opacity: 0.4;
+}
+
+.fontide-settings .fontide-bars {
+	padding: 10px 14px 14px;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: 8px 18px;
+	border-top: 1px dashed var(--fontide-border);
+}
+
+.fontide-settings .fontide-bar-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.fontide-settings .fontide-bar-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	font-size: 11.5px;
+	color: var(--fontide-text);
+}
+
+.fontide-settings .fontide-bar-value {
+	font-variant-numeric: tabular-nums;
+	color: var(--fontide-accent);
+	font-weight: 650;
+	font-size: 12px;
+}
+
+.fontide-settings .fontide-range {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 100%;
+	height: 18px;
+	background: transparent;
+	cursor: pointer;
+	margin: 0;
+	padding: 0;
+}
+
+.fontide-settings .fontide-range::-webkit-slider-runnable-track {
+	height: 4px;
+	border-radius: 999px;
+	background: linear-gradient(
+		to right,
+		var(--fontide-accent) var(--fill, 50%),
+		var(--fontide-border) var(--fill, 50%)
+	);
+	transition: height 0.15s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-range:hover::-webkit-slider-runnable-track,
+.fontide-settings .fontide-range:active::-webkit-slider-runnable-track {
+	height: 6px;
+}
+
+.fontide-settings .fontide-range::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 14px;
+	height: 14px;
+	margin-top: -5px;
+	border-radius: 50%;
+	background: var(--fontide-text);
+	border: 3px solid var(--fontide-accent);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+	transition:
+		transform 0.14s var(--fontide-ease),
+		box-shadow 0.14s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-range:hover::-webkit-slider-thumb {
+	transform: scale(1.15);
+}
+
+.fontide-settings .fontide-range:active::-webkit-slider-thumb {
+	transform: scale(1.3);
+	box-shadow: 0 0 0 6px color-mix(in srgb, var(--fontide-accent) 25%, transparent);
+}
+
+.fontide-settings .fontide-range:focus-visible::-webkit-slider-thumb {
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--fontide-accent) 45%, transparent);
+}
+
+.fontide-settings .fontide-range::-moz-range-track {
+	height: 4px;
+	border-radius: 999px;
+	background: var(--fontide-border);
+}
+
+.fontide-settings .fontide-range::-moz-range-progress {
+	height: 4px;
+	border-radius: 999px;
+	background: var(--fontide-accent);
+}
+
+.fontide-settings .fontide-range::-moz-range-thumb {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--fontide-text);
+	border: 3px solid var(--fontide-accent);
+	transition: transform 0.14s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-range:hover::-moz-range-thumb {
+	transform: scale(1.15);
+}
+
+.fontide-settings .fontide-recents {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	padding: 10px 14px 14px;
+	border-top: 1px solid var(--fontide-border);
+	align-items: center;
+}
+
+.fontide-settings .fontide-recents-label {
+	font-size: 11px;
+	color: var(--fontide-muted);
+	margin-right: 2px;
+}
+
+.fontide-settings .fontide-chip {
+	font: inherit;
+	font-size: 11.5px;
+	color: var(--fontide-text);
+	border: 1px solid var(--fontide-border);
+	background: transparent;
+	border-radius: 999px;
+	padding: 3px 10px;
+	cursor: pointer;
+	height: auto;
+	box-shadow: none;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	transition:
+		border-color 0.15s,
+		background 0.15s,
+		transform 0.1s;
+}
+
+.fontide-settings .fontide-chip:hover {
+	border-color: var(--fontide-accent);
+	background: color-mix(in srgb, var(--fontide-accent) 12%, transparent);
+}
+
+.fontide-settings .fontide-chip:active {
+	transform: scale(0.96);
+}
+
+.fontide-settings .fontide-grid {
+	display: grid;
+	gap: 10px;
+	grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+	align-items: start;
+}
+
+.fontide-settings .fontide-section-title {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--fontide-muted);
+	margin: 0 0 8px;
+}
+
+.fontide-settings .fontide-field {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 5px 0;
+	min-width: 0;
+}
+
+.fontide-settings .fontide-field + .fontide-field {
+	border-top: 1px solid color-mix(in srgb, var(--fontide-border) 55%, transparent);
+}
+
+.fontide-settings .fontide-field-column {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 5px;
+}
+
+.fontide-settings .fontide-field-label {
+	min-width: 0;
+}
+
+.fontide-settings .fontide-field-name {
+	font-size: 12.5px;
+	color: var(--fontide-text);
+}
+
+.fontide-settings .fontide-field-desc {
+	font-size: 11px;
+	color: var(--fontide-muted);
+}
+
+.fontide-settings .fontide-select,
+.fontide-settings .fontide-textfield {
+	font: inherit;
+	font-size: 12px;
+	color: var(--fontide-text);
+	background: var(--background-primary);
+	border: 1px solid var(--fontide-border);
+	border-radius: 6px;
+	padding: 4px 7px;
+	transition: border-color 0.15s;
+}
+
+.fontide-settings .fontide-select {
+	max-width: 55%;
+}
+
+.fontide-settings .fontide-select:hover {
+	border-color: var(--fontide-accent);
+}
+
+.fontide-settings .fontide-textfield {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.fontide-settings .fontide-textfield:focus {
+	outline: none;
+	border-color: var(--fontide-accent);
+}
+
+.fontide-settings .fontide-switch {
+	position: relative;
+	width: 34px;
+	height: 20px;
+	border-radius: 999px;
+	background: var(--fontide-border);
+	border: 0;
+	cursor: pointer;
+	flex: none;
+	padding: 0;
+	box-shadow: none;
+	transition: background 0.2s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--background-primary);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+	transition:
+		transform 0.22s var(--fontide-ease),
+		width 0.16s var(--fontide-ease);
+}
+
+.fontide-settings .fontide-switch[aria-checked="true"] {
+	background: var(--fontide-accent);
+}
+
+.fontide-settings .fontide-switch[aria-checked="true"]::after {
+	transform: translateX(14px);
+}
+
+.fontide-settings .fontide-switch:active::after {
+	width: 18px;
+}
+
+.fontide-settings .fontide-ghost {
+	font: inherit;
+	font-size: 11.5px;
+	color: var(--fontide-text);
+	background: transparent;
+	border: 1px solid var(--fontide-border);
+	border-radius: 6px;
+	padding: 4px 9px;
+	cursor: pointer;
+	height: auto;
+	box-shadow: none;
+	transition:
+		border-color 0.15s,
+		background 0.15s,
+		transform 0.1s;
+}
+
+.fontide-settings .fontide-ghost:hover {
+	border-color: var(--fontide-accent);
+	background: color-mix(in srgb, var(--fontide-accent) 12%, transparent);
+}
+
+.fontide-settings .fontide-ghost:active {
+	transform: scale(0.97);
+}
+
+.fontide-settings .fontide-footnote {
+	font-size: 11px;
+	color: var(--fontide-muted);
+}
+
+.fontide-settings .fontide-file-input {
+	display: none;
+}
+
+.fontide-settings button:focus-visible,
+.fontide-settings select:focus-visible,
+.fontide-settings input:focus-visible {
+	outline: 2px solid var(--fontide-accent);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fontide-settings *,
+	.fontide-settings *::before,
+	.fontide-settings *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
+
+@media (max-width: 360px) {
+	.fontide-settings .fontide-actions {
+		width: 100%;
+		justify-content: flex-end;
+	}
+}
+
+.fontide-picker-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.fontide-picker-name {
+	font-size: 1.05em;
+}
+
+.fontide-picker-path {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
