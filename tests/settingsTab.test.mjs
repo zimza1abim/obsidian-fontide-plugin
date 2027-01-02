@@ -40,8 +40,8 @@ test("every setting is declared for settings search", () => {
 	assert.deepEqual(
 		searchableRows(makeTab({})).map((row) => row.name),
 		[
-			"Font", "Body size", "Title size", "Menu size", "Recent",
-			"Base weight", "Bold weight", "Synthesize bold", "Synthesize italic",
+			"Font", "Body size", "Title size", "Menu size", "Line spacing", "Letter spacing", "Recent",
+			"Base weight", "Bold weight", "Use the bold font file", "Synthesize bold", "Synthesize italic",
 			"Font folder", "Import from this device", "Use everywhere",
 			"Language", "Reset all settings",
 		]
@@ -72,4 +72,16 @@ test("refresh goes through update() on declarative app versions", () => {
 	const tab = makeTab({});
 	tab.refresh();
 	assert.equal(tab.updates, 1);
+});
+
+test("closing the tab writes a change that was still waiting to be saved", () => {
+	globalThis.window = globalThis;
+	const tab = makeTab({});
+	let saves = 0;
+	tab.plugin.persist = async () => void saves++;
+	tab.scheduleSave();
+	tab.hide();
+	assert.equal(saves, 1);
+	tab.hide();
+	assert.equal(saves, 1);
 });

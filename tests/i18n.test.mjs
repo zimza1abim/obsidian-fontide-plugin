@@ -25,7 +25,7 @@ test("translate substitutes parameters and leaves unknown keys untouched", () =>
 	assert.equal(translate("ko", "imported", { name: "Maru.ttf" }), "Maru.ttf 파일을 가져왔습니다.");
 	assert.equal(
 		translate("en", "folderDescription", { configDir: ".obsidian" }),
-		"Leave empty to also search fonts and .obsidian/fonts."
+		"Subfolders are included. fonts and .obsidian/fonts are always searched too."
 	);
 	assert.equal(translate("en", "importFailed", {}).includes("{detail}"), true);
 	assert.equal(translate("ko", "statusActive", { size: "21", weight: "400" }), "적용 중 · 본문 21px · 400");

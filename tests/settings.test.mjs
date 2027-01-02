@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadModule } from "./load.mjs";
 
-const { defaultSettings, normalizeSettings, addRecent, weightOptions, SIZE_LIMITS } = await loadModule(
+const { defaultSettings, normalizeSettings, addRecent, toggleFavorite, SPACING_LIMITS, weightOptions, SIZE_LIMITS } = await loadModule(
 	"../src/settings.ts"
 );
 
@@ -90,4 +90,20 @@ test("recent fonts are deduplicated, capped and newest first", () => {
 
 test("weight options cover the full 100 to 900 scale", () => {
 	assert.deepEqual(weightOptions(), [100, 200, 300, 400, 500, 600, 700, 800, 900]);
+});
+
+test("spacing, bold file and favorites have defaults and survive bad input", () => {
+	const s = normalizeSettings({ spacing: { line: 9999, letter: "x" }, boldFile: "no", favorites: ["a.ttf", 3, "a.ttf", ""] });
+	assert.deepEqual(s.spacing, { line: SPACING_LIMITS.line.max, letter: 0 });
+	assert.equal(s.boldFile, true);
+	assert.deepEqual(s.favorites, ["a.ttf"]);
+	assert.equal(normalizeSettings({ boldFile: false }).boldFile, false);
+	assert.deepEqual(normalizeSettings(s), s);
+});
+
+test("favorites are not capped like recents, and toggle off again", () => {
+	let favorites = [];
+	for (let i = 0; i < 12; i++) favorites = toggleFavorite(favorites, `${i}.ttf`);
+	assert.equal(normalizeSettings({ favorites }).favorites.length, 12);
+	assert.ok(!toggleFavorite(favorites, "3.ttf").includes("3.ttf"));
 });

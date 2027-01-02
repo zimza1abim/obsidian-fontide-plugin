@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { loadModule } from "./load.mjs";
 
 const { headingScale, synthesisValue, typographyTokens, buildStylesheet, FONT_STACK, FONT_FAMILY } =
@@ -106,4 +107,17 @@ test("the global family leaves font picker names alone so they can show their ow
 	const css = buildStylesheet(null);
 	const rule = css.split("}").find((block) => block.includes("body :not(svg)"));
 	assert.match(rule, /:not\(\.fontide-picker-name\) \{/);
+});
+
+test("default spacing leaves Obsidian's values alone, and changed spacing is written", () => {
+	assert.doesNotMatch(buildStylesheet(null), /letter-spacing|--line-height-normal/);
+	const css = buildStylesheet({ spacing: { line: 180, letter: -3 } });
+	assert.match(css, /--line-height-normal: 1\.8 !important/);
+	assert.match(css, /letter-spacing: -0\.03em !important/);
+});
+
+test("styles.css avoids what the community directory review warns about", () => {
+	const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	assert.doesNotMatch(css, /:has\(/);
+	assert.doesNotMatch(css, /!important/);
 });

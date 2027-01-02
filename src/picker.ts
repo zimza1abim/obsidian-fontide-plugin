@@ -1,9 +1,19 @@
-import { App, SuggestModal } from "obsidian";
-import { filterFontEntries, FontEntry } from "./catalog";
+import { App, setIcon, SuggestModal } from "obsidian";
+import { favoritesFirst, filterFontEntries, FontEntry } from "./catalog";
+import type { MessageKey } from "./i18n";
 
 interface PeekRecord {
 	face: FontFace;
 	className: string;
+	/** False when the file cannot be read as a font. */
+	readable: Promise<boolean>;
+}
+
+interface Row {
+	entry: FontEntry;
+	title: HTMLElement;
+	path: HTMLElement;
+	star: HTMLElement;
 }
 
 type PreviewWindow = Window & {
@@ -12,37 +22,48 @@ type PreviewWindow = Window & {
 	IntersectionObserver?: typeof IntersectionObserver;
 };
 
+export interface FontPickerOptions {
+	entries: FontEntry[];
+	favorites: () => string[];
+	text: (key: MessageKey) => string;
+	resourceFor: (path: string) => string;
+	choose: (entry: FontEntry) => void;
+	toggleFavorite: (path: string) => void;
+}
+
 /**
  * Font chooser with live preview: each row renders the font name in that
  * font file. Faces are registered lazily as rows appear and removed when the
  * dialog closes.
  */
 export class FontPickerModal extends SuggestModal<FontEntry> {
-	private entries: FontEntry[];
 	private previews = new Map<string, PeekRecord>();
 	private previewCss = "";
 	private sheet: CSSStyleSheet | null = null;
 	private counter = 0;
-	private rows = new WeakMap<Element, { entry: FontEntry; title: HTMLElement }>();
+	private rows = new WeakMap<Element, Row>();
 	private observer: IntersectionObserver | null = null;
 
-	constructor(
-		app: App,
-		entries: FontEntry[],
-		placeholder: string,
-		emptyText: string,
-		private resourceFor: (path: string) => string,
-		private choose: (entry: FontEntry) => void
-	) {
+	constructor(app: App, private options: FontPickerOptions) {
 		super(app);
-		this.entries = entries;
-		this.setPlaceholder(placeholder);
-		this.emptyStateText = emptyText;
+		const { text } = options;
+		this.setPlaceholder(text("pickerPlaceholder"));
+		this.emptyStateText = text("pickerEmpty");
 		this.limit = 1000;
+		this.setInstructions([
+			{ command: "↵", purpose: text("pickerUse") },
+			{ command: "Ctrl/⌘ D", purpose: text("pickerFavorite") },
+		]);
+		this.scope.register(["Mod"], "D", () => {
+			const selected = this.resultContainerEl.querySelector(".is-selected");
+			const row = selected && this.rows.get(selected);
+			if (row) this.toggleFavorite(row);
+			return false;
+		});
 	}
 
 	getSuggestions(query: string): FontEntry[] {
-		return filterFontEntries(this.entries, query);
+		return favoritesFirst(filterFontEntries(this.options.entries, query), this.options.favorites());
 	}
 
 	onOpen(): void {
@@ -69,8 +90,7 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 					if (!change.isIntersecting) continue;
 					observer.unobserve(change.target);
 					const row = this.rows.get(change.target);
-					const className = row && this.previewClass(row.entry);
-					if (className) row.title.addClass(className);
+					if (row) void this.showPreview(row);
 				}
 			},
 			{ root: this.resultContainerEl }
@@ -93,21 +113,58 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 
 	renderSuggestion(entry: FontEntry, el: HTMLElement): void {
 		el.addClass("fontide-picker-item");
-		const title = el.createDiv({ cls: "fontide-picker-name", text: entry.label });
-		this.rows.set(el, { entry, title });
-		this.observer?.observe(el);
+		const main = el.createDiv({ cls: "fontide-picker-main" });
+		const title = main.createDiv({ cls: "fontide-picker-name", text: entry.label });
 		const parentPath = entry.path.slice(0, Math.max(0, entry.path.length - entry.fileName.length));
-		el.createDiv({ cls: "fontide-picker-path", text: parentPath.replace(/\/$/, "") || entry.fileName });
+		const path = main.createDiv({
+			cls: "fontide-picker-path",
+			text: parentPath.replace(/\/$/, "") || entry.fileName,
+		});
+		const star = el.createEl("button", { cls: "fontide-picker-star", attr: { type: "button", tabindex: "-1" } });
+		setIcon(star, "star");
+		const row: Row = { entry, title, path, star };
+		this.syncStar(row);
+		star.addEventListener("click", (evt) => {
+			// Keep the click from also choosing the row.
+			evt.preventDefault();
+			evt.stopPropagation();
+			this.toggleFavorite(row);
+		});
+		this.rows.set(el, row);
+		this.observer?.observe(el);
 	}
 
 	onChooseSuggestion(entry: FontEntry, evt: MouseEvent | KeyboardEvent): void {
 		void evt;
-		this.choose(entry);
+		this.options.choose(entry);
 	}
 
-	private previewClass(entry: FontEntry): string | null {
+	/** The row stays where it is, so the list does not jump; the order updates when it is next drawn. */
+	private toggleFavorite(row: Row): void {
+		this.options.toggleFavorite(row.entry.path);
+		this.syncStar(row);
+	}
+
+	private syncStar({ entry, star }: Row): void {
+		const on = this.options.favorites().includes(entry.path);
+		star.toggleClass("is-on", on);
+		star.setAttribute("aria-pressed", String(on));
+		star.setAttribute("aria-label", this.options.text(on ? "favoriteRemove" : "favoriteAdd"));
+	}
+
+	private async showPreview({ entry, title, path }: Row): Promise<void> {
+		const record = this.previewFor(entry);
+		if (!record) return;
+		title.addClass(record.className);
+		if (await record.readable) return;
+		title.removeClass(record.className);
+		title.addClass("is-unreadable");
+		path.setText(this.options.text("pickerUnreadable"));
+	}
+
+	private previewFor(entry: FontEntry): PeekRecord | null {
 		const existing = this.previews.get(entry.path);
-		if (existing) return existing.className;
+		if (existing) return existing;
 		if (!this.sheet) return null;
 		const doc = this.modalEl.ownerDocument;
 		const win = doc.defaultView as PreviewWindow | null;
@@ -116,7 +173,7 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 		const peekFamily = `FontidePeek${index}`;
 		let face: FontFace;
 		try {
-			face = new win.FontFace(peekFamily, `url(${JSON.stringify(this.resourceFor(entry.path))})`, {
+			face = new win.FontFace(peekFamily, `url(${JSON.stringify(this.options.resourceFor(entry.path))})`, {
 				weight: "400",
 				style: "normal",
 				display: "swap",
@@ -126,9 +183,14 @@ export class FontPickerModal extends SuggestModal<FontEntry> {
 		}
 		doc.fonts.add(face);
 		const className = `fontide-peek-${index}`;
-		this.previews.set(entry.path, { face, className });
+		const readable = face.load().then(
+			() => true,
+			() => false
+		);
+		const record: PeekRecord = { face, className, readable };
+		this.previews.set(entry.path, record);
 		this.previewCss += `.${className} { font-family: "${peekFamily}", "FontidePrimary", sans-serif; }\n`;
 		this.sheet.replaceSync(this.previewCss);
-		return className;
+		return record;
 	}
 }

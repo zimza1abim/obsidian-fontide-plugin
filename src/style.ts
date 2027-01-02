@@ -1,4 +1,4 @@
-import { FontideSettings, normalizeSettings } from "./settings";
+import { FontideSettings, normalizeSettings, SPACING_LIMITS } from "./settings";
 
 export const FONT_FAMILY = "FontidePrimary";
 
@@ -94,11 +94,25 @@ export function buildStylesheet(raw: unknown): string {
 		["\tfont-size: var(--font-ui-small) !important;", "\tfont-weight: var(--font-normal);"],
 	]);
 
+	// Set per element: an em value inherited from body would stay at body's size.
+	const letterSpacing =
+		settings.spacing.letter === SPACING_LIMITS.letter.default
+			? []
+			: [`\tletter-spacing: ${settings.spacing.letter / 100}em !important;`];
+	const lineHeight =
+		settings.spacing.line === SPACING_LIMITS.line.default
+			? []
+			: [
+					declarationBlock(".markdown-source-view,\n.markdown-preview-view,\n.markdown-rendered", [
+						[`\t--line-height-normal: ${settings.spacing.line / 100} !important;`],
+					]),
+				];
+
 	const textFace = declarationBlock(
 		`body,\nbody :not(svg):not(svg *)${ICON_GUARD}${PREVIEW_GUARD}`,
 		[
 			[`\tfont-family: ${FONT_STACK} !important;`, `\tfont-synthesis: ${synthesisValue(settings)} !important;`],
-			["\tfont-variant-emoji: normal !important;"],
+			["\tfont-variant-emoji: normal !important;", ...letterSpacing],
 		]
 	);
 
@@ -143,6 +157,7 @@ export function buildStylesheet(raw: unknown): string {
 		textFace,
 		baseWeight,
 		noteSizes,
+		...lineHeight,
 		titles,
 		headingRules.join("\n"),
 		menu,

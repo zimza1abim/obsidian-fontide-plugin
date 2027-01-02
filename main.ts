@@ -1,9 +1,11 @@
 import { Notice, Plugin, TAbstractFile } from "obsidian";
-import { addRecent, FontideSettings, normalizeSettings } from "./src/settings";
+import { addRecent, FontideSettings, normalizeSettings, toggleFavorite } from "./src/settings";
 import { StyleRuntime, ApplyOutcome } from "./src/runtime";
 import {
 	classifyFont,
 	collectFontPaths,
+	favoritesFirst,
+	findBoldFile,
 	FontEntry,
 	isFontFileName,
 	fileNameOf,
@@ -21,6 +23,9 @@ export default class FontidePlugin extends Plugin {
 	private tab: FontideSettingTab | null = null;
 	private saveChain: Promise<void> = Promise.resolve();
 	private reloadTimer: number | undefined;
+	private applyRun = 0;
+	/** Bold file that belongs to the selected font, "" when there is none. */
+	boldPath = "";
 
 	async onload(): Promise<void> {
 		const stored: unknown = await this.loadData();
@@ -84,16 +89,31 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	async listFontEntries(): Promise<FontEntry[]> {
-		const fontLocations = await collectFontPaths(
-			this.vaultFs,
-			this.app.vault.configDir,
-			this.config.fontFolder
-		);
-		return fontLocations.slice(0, MAX_SEARCH_RESULTS).map((key) => classifyFont(key));
+		const entries = (await this.listFontPaths()).map((key) => classifyFont(key));
+		return favoritesFirst(entries, this.config.favorites).slice(0, MAX_SEARCH_RESULTS);
+	}
+
+	private listFontPaths(): Promise<string[]> {
+		return collectFontPaths(this.vaultFs, this.app.vault.configDir, this.config.fontFolder);
+	}
+
+	/** Finds the matching bold file, then applies both. A newer call makes this one stale. */
+	private async applyConfig(): Promise<ApplyOutcome> {
+		const run = ++this.applyRun;
+		const { fontPath, weights } = this.config;
+		const boldPath = fontPath ? findBoldFile(await this.listFontPaths(), fontPath, weights.bold) : "";
+		if (run !== this.applyRun) return { status: "stale" };
+		const outcome = await this.runtime.apply(this.config, this.config.boldFile ? boldPath : "");
+		if (run === this.applyRun) {
+			const unreadable =
+				this.config.boldFile && this.config.enabled && outcome.status === "applied" && !outcome.bold;
+			this.boldPath = unreadable ? "" : boldPath;
+		}
+		return outcome;
 	}
 
 	async applyFont(): Promise<ApplyOutcome> {
-		const outcome = await this.runtime.apply(this.config);
+		const outcome = await this.applyConfig();
 		if (outcome.status === "failed") {
 			const noticeText =
 				outcome.reason === "missing"
@@ -124,9 +144,11 @@ export default class FontidePlugin extends Plugin {
 		const previous = this.config.fontPath;
 		this.config.fontPath = key;
 		const outcome = await this.applyFont();
-		if (outcome.status !== "applied") {
+		// A newer selection is already being applied; leave it alone.
+		if (outcome.status === "stale") return false;
+		if (outcome.status === "failed") {
 			this.config.fontPath = previous;
-			await this.runtime.apply(this.config);
+			await this.applyConfig();
 			return false;
 		}
 		if (key) this.config.recents = addRecent(this.config.recents, key);
@@ -144,9 +166,10 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	async resetAll(): Promise<void> {
-		this.config = normalizeSettings(null);
+		// Favorites are a hand-picked list, not a setting.
+		this.config = normalizeSettings({ favorites: this.config.favorites });
 		await this.persist();
-		await this.runtime.apply(this.config);
+		await this.applyConfig();
 		new Notice(`Fontide: ${this.text("resetDone")}`);
 		this.refreshTab();
 	}
@@ -163,7 +186,10 @@ export default class FontidePlugin extends Plugin {
 		try {
 			if (!(await vaultFs.exists(targetFolder))) await vaultFs.mkdir(targetFolder);
 			if (await vaultFs.exists(target)) {
-				new Notice(`Fontide: ${this.text("existing")}`);
+				if (await this.selectFont(target)) {
+					new Notice(`Fontide: ${this.text("existing", { name: baseName })}`);
+				}
+				this.refreshTab();
 				return;
 			}
 			await vaultFs.writeBinary(target, await file.arrayBuffer());
@@ -181,20 +207,23 @@ export default class FontidePlugin extends Plugin {
 			new Notice(`Fontide: ${this.text("noFonts")}`);
 			return;
 		}
-		const modal = new FontPickerModal(
-			this.app,
+		const modal = new FontPickerModal(this.app, {
 			entries,
-			this.text("pickerPlaceholder"),
-			this.text("pickerEmpty"),
-			(path) => this.vaultFs.getResourcePath(path),
-			(entry) => {
+			favorites: () => this.config.favorites,
+			text: (key) => this.text(key),
+			resourceFor: (path) => this.vaultFs.getResourcePath(path),
+			choose: (entry) => {
 				void this.selectFont(entry.path).then((ok) => {
 					if (!ok) return;
 					onDone?.();
 					this.refreshTab();
 				});
-			}
-		);
+			},
+			toggleFavorite: (path) => {
+				this.config.favorites = toggleFavorite(this.config.favorites, path);
+				void this.persist();
+			},
+		});
 		modal.open();
 	}
 
@@ -203,7 +232,7 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	private watchFile(changed: string): void {
-		if (!changed || changed !== this.config.fontPath) return;
+		if (!changed || (changed !== this.config.fontPath && changed !== this.boldPath)) return;
 		window.clearTimeout(this.reloadTimer);
 		this.reloadTimer = window.setTimeout(() => {
 			void this.reloadWithNotice();
@@ -211,8 +240,13 @@ export default class FontidePlugin extends Plugin {
 	}
 
 	private onRenamed(file: TAbstractFile, before: string): void {
-		if (before !== this.config.fontPath) return;
-		this.config.fontPath = file.path;
-		void this.persist().then(() => this.applyFont());
+		const { fontPath, recents, favorites } = this.config;
+		const follow = (path: string) => (path === before ? file.path : path);
+		if (![fontPath, this.boldPath, ...recents, ...favorites].includes(before)) return;
+		this.config.fontPath = follow(fontPath);
+		this.config.recents = recents.map(follow);
+		this.config.favorites = favorites.map(follow);
+		const inUse = before === fontPath || before === this.boldPath;
+		void this.persist().then(() => (inUse ? this.applyFont() : undefined));
 	}
 }

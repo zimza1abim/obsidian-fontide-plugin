@@ -13,6 +13,7 @@ const {
 	scanFolders,
 	collectFontPaths,
 	filterFontEntries,
+	findBoldFile,
 	MAX_SEARCH_RESULTS,
 } = await loadModule("../src/catalog.ts");
 
@@ -165,4 +166,53 @@ test("search is case-insensitive, all-term AND, and capped at 1,000 results", ()
 
 	const many = Array.from({ length: MAX_SEARCH_RESULTS + 50 }, (_, i) => classifyFont(`fonts/F${i}.ttf`));
 	assert.equal(filterFontEntries(many, "").length, MAX_SEARCH_RESULTS);
+});
+
+test("weight words attached to the family are read in English and in Korean loanwords", () => {
+	const expected = [
+		["NanumGothicBold.ttf", "NanumGothic", 700, false],
+		["NanumGothicExtraBold.ttf", "NanumGothic", 800, false],
+		["OpenSansSemiBoldItalic.ttf", "OpenSans", 600, true],
+		["나눔고딕Light.ttf", "나눔고딕", 300, false],
+		["나눔고딕볼드.ttf", "나눔고딕", 700, false],
+		["나눔고딕엑스트라볼드.ttf", "나눔고딕", 800, false],
+		["나눔고딕미디움.ttf", "나눔고딕", 500, false],
+		["Bold.ttf", "Bold", 700, false],
+		["Kobold.ttf", "Kobold", 400, false],
+	];
+	for (const [file, family, weight, italic] of expected) {
+		const entry = classifyFont(file);
+		assert.deepEqual([entry.family, entry.weight, entry.italic], [family, weight, italic], file);
+	}
+});
+
+test("the bold file is the same family and slant, closest to the wanted weight", () => {
+	const files = [
+		"fonts/Maru-Regular.ttf", "fonts/Maru-SemiBold.ttf", "fonts/Maru-Bold.ttf", "fonts/Maru-Black.ttf",
+		"fonts/Maru-BoldItalic.ttf", "other/Maru-Bold.ttf", "fonts/Maru Buri-Bold.ttf", "fonts/Solo.ttf",
+	];
+	assert.equal(findBoldFile(files, "fonts/Maru-Regular.ttf", 700), "fonts/Maru-Bold.ttf");
+	assert.equal(findBoldFile(files, "other/Maru-Light.ttf", 700), "other/Maru-Bold.ttf");
+	assert.equal(findBoldFile(files, "fonts/Maru-Regular.ttf", 900), "fonts/Maru-Black.ttf");
+	assert.equal(findBoldFile(files, "fonts/Solo.ttf", 700), "");
+	assert.equal(findBoldFile(files, "fonts/Maru-Bold.ttf", 900), "");
+	assert.equal(findBoldFile(files, "fonts/Maru-Regular.ttf", 400), "");
+});
+
+test("subfolders are scanned, hidden ones are skipped, and folder loops end", async () => {
+	const tree = {
+		fonts: { files: ["fonts/a.ttf"], folders: ["fonts/serif", "fonts/.trash", "fonts/loop"] },
+		"fonts/serif": { files: ["fonts/serif/b.otf"], folders: [] },
+		"fonts/.trash": { files: ["fonts/.trash/gone.ttf"], folders: [] },
+	};
+	let lists = 0;
+	const reader = {
+		exists: async (path) => path === "fonts",
+		async list(path) {
+			lists++;
+			return tree[path] ?? { files: [], folders: [`${path}/loop`] };
+		},
+	};
+	assert.deepEqual(await collectFontPaths(reader, "cfg", ""), ["fonts/a.ttf", "fonts/serif/b.otf"]);
+	assert.ok(lists < 12);
 });

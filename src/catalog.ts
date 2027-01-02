@@ -33,11 +33,26 @@ const WEIGHT_WORDS: { [word: string]: number } = {
 	아주굵게: 800,
 	가장굵게: 900,
 	매우굵게: 900,
+	라이트: 300,
+	레귤러: 400,
+	미디움: 500,
+	미디엄: 500,
+	세미볼드: 600,
+	볼드: 700,
+	엑스트라볼드: 800,
 };
 
 const KOREAN_WEIGHT_SUFFIXES = Object.keys(WEIGHT_WORDS)
 	.filter((word) => /[가-힣]/.test(word))
 	.sort((left, right) => right.length - left.length);
+
+/** Styles attached to a Latin family name, as in NanumGothicBold or OpenSansBoldItalic. */
+const ATTACHED_LATIN =
+	/^(.*[a-z0-9가-힣])(Thin|ExtraLight|UltraLight|Light|Regular|Medium|SemiBold|DemiBold|ExtraBold|UltraBold|Bold|Black|Heavy)(Italic|Oblique)?$/;
+
+/** Files at least this heavy count as the bold of a family. */
+const BOLD_FROM = 600;
+const MAX_FOLDER_DEPTH = 5;
 
 const WEIGHT_LABELS: { [value: number]: string } = {
 	100: "Thin",
@@ -104,10 +119,18 @@ function stripStyleSuffix(token: string): { weight?: number; italic: boolean } |
 	return null;
 }
 
-function splitAttachedKoreanWeight(token: string): { weight: number; rest: string } | null {
+function splitAttachedWeight(token: string): { weight: number; italic: boolean; rest: string } | null {
+	const latin = ATTACHED_LATIN.exec(token);
+	if (latin) {
+		// The greedy family part can swallow the start of a compound such as ExtraBold.
+		const compound = /^(.*[a-z0-9가-힣])(Extra|Ultra|Semi|Demi)$/.exec(latin[1]);
+		const rest = compound ? compound[1] : latin[1];
+		const word = (compound ? compound[2] + latin[2] : latin[2]).toLowerCase();
+		if (word in WEIGHT_WORDS) return { weight: WEIGHT_WORDS[word], italic: Boolean(latin[3]), rest };
+	}
 	for (const word of KOREAN_WEIGHT_SUFFIXES) {
 		if (token.length > word.length && token.endsWith(word)) {
-			return { weight: WEIGHT_WORDS[word], rest: token.slice(0, token.length - word.length) };
+			return { weight: WEIGHT_WORDS[word], italic: false, rest: token.slice(0, token.length - word.length) };
 		}
 	}
 	return null;
@@ -116,8 +139,8 @@ function splitAttachedKoreanWeight(token: string): { weight: number; rest: strin
 /**
  * Reads the family, weight and slant from a file name by scanning its
  * trailing tokens from right to left: every recognized style suffix is
- * consumed, whatever remains belongs to the family name. A Korean weight
- * word may be attached directly to the family (나눔고딕굵게).
+ * consumed, whatever remains belongs to the family name. A weight word may be
+ * attached directly to the family (나눔고딕굵게, NanumGothicBold).
  */
 function stripExtension(name: string): string {
 	const dot = name.lastIndexOf(".");
@@ -141,9 +164,10 @@ export function classifyFont(key: string): FontEntry {
 			end--;
 			continue;
 		}
-		const attached = splitAttachedKoreanWeight(token);
+		const attached = splitAttachedWeight(token);
 		if (attached) {
 			if (weightValue === undefined) weightValue = attached.weight;
+			if (attached.italic) slanted = true;
 			tokens[end - 1] = attached.rest;
 		}
 		break;
@@ -164,7 +188,7 @@ export function classifyFont(key: string): FontEntry {
 
 export interface FolderReader {
 	exists(path: string): Promise<boolean>;
-	list(path: string): Promise<{ files: string[] }>;
+	list(path: string): Promise<{ files: string[]; folders?: string[] }>;
 }
 
 /** Folders scanned for fonts, in priority order, without duplicates. */
@@ -188,20 +212,34 @@ function compareText(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Collects every font file across the scanned folders, sorted and deduplicated. */
+/** Collects every font file in the scanned folders and their subfolders, sorted and deduplicated. */
 export async function collectFontPaths(
 	reader: FolderReader,
 	configDir: string,
 	configuredFolder: string
 ): Promise<FontLocationList> {
 	const found = new Set<string>([]);
-	for (const root of scanFolders(configDir, configuredFolder)) {
+	const visited = new Set<string>([]);
+	const scan = async (folder: string, depth: number): Promise<void> => {
+		if (visited.has(folder)) return;
+		visited.add(folder);
 		try {
-			if (!(await reader.exists(root))) continue;
-			const folderView = await reader.list(root);
+			const folderView = await reader.list(folder);
 			for (const item of folderView.files) {
 				if (isFontPath(item)) found.add(item);
 			}
+			// The depth limit also ends loops made by linked folders.
+			if (depth >= MAX_FOLDER_DEPTH) return;
+			for (const child of folderView.folders ?? []) {
+				if (!fileNameOf(child).startsWith(".")) await scan(child, depth + 1);
+			}
+		} catch (err) {
+			console.warn(`Fontide: could not scan ${folder}`, err);
+		}
+	};
+	for (const root of scanFolders(configDir, configuredFolder)) {
+		try {
+			if (await reader.exists(root)) await scan(root, 0);
 		} catch (err) {
 			console.warn(`Fontide: could not scan ${root}`, err);
 		}
@@ -220,6 +258,30 @@ export function filterFontEntries(entries: FontEntry[], query: string): FontEntr
 					return terms.every((term) => haystack.includes(term));
 				});
 	return matched.slice(0, MAX_SEARCH_RESULTS);
+}
+
+/**
+ * The file that is the bold of `fontPath`'s family, or "" when there is none.
+ * Prefers the weight closest to `wanted`, then a file in the same folder.
+ */
+export function findBoldFile(locations: string[], fontPath: string, wanted: number): string {
+	if (!fontPath || wanted < BOLD_FROM) return "";
+	const current = classifyFont(fontPath);
+	if (current.weight >= BOLD_FROM) return "";
+	const familyKey = (entry: FontEntry) => entry.family.toLowerCase().replace(/\s+/g, "");
+	const rank = (entry: FontEntry) =>
+		Math.abs(entry.weight - wanted) * 10 + (folderOf(entry.path) === folderOf(fontPath) ? 0 : 1);
+	const candidates = describeFonts(locations)
+		.filter((entry) => entry.weight >= BOLD_FROM && entry.italic === current.italic)
+		.filter((entry) => familyKey(entry) === familyKey(current))
+		.sort((a, b) => rank(a) - rank(b) || compareText(a.path, b.path));
+	return candidates[0]?.path ?? "";
+}
+
+/** Moves favorites to the top and keeps the order within both parts. */
+export function favoritesFirst(entries: FontEntry[], favorites: string[]): FontEntry[] {
+	const pinned = new Set(favorites);
+	return [...entries.filter((entry) => pinned.has(entry.path)), ...entries.filter((entry) => !pinned.has(entry.path))];
 }
 
 export function describeFonts(locations: string[]): FontEntry[] {

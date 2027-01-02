@@ -1,9 +1,9 @@
 import { App, PluginSettingTab, requireApiVersion, setIcon } from "obsidian";
 import type { SettingDefinitionItem, SettingDefinitionRender } from "obsidian";
 import type FontidePlugin from "../main";
-import { FONT_SUFFIXES } from "./catalog";
+import { fileNameOf, FONT_SUFFIXES } from "./catalog";
 import { MessageKey, messages } from "./i18n";
-import { MAX_RECENTS, SIZE_LIMITS, weightOptions } from "./settings";
+import { MAX_RECENTS, SIZE_LIMITS, SPACING_LIMITS, weightOptions } from "./settings";
 import { sliderFill, statusLine } from "./uiModel";
 
 const WEIGHT_LABEL_KEYS: { [value: number]: MessageKey } = {
@@ -20,6 +20,7 @@ const WEIGHT_LABEL_KEYS: { [value: number]: MessageKey } = {
 
 type Label = (key: MessageKey, params?: Record<string, string>) => string;
 type SizeKey = "body" | "title" | "menu";
+type SpacingKey = "line" | "letter";
 
 /** One settings row, drawn by the same builder in both entry points. */
 interface Row {
@@ -28,10 +29,25 @@ interface Row {
 	/** Further labels the row should be found by in settings search. */
 	keywords?: MessageKey[];
 	visible?: () => boolean;
+	/** Class for the native row that hosts this one on Obsidian 1.13+. */
+	cls?: string;
 	build: (parent: HTMLElement) => void;
 }
 
+/** A slider in the preview card. */
+interface Bar {
+	name: MessageKey;
+	label: MessageKey;
+	min: number;
+	max: number;
+	step: number;
+	get: () => number;
+	set: (next: number) => void;
+	format: (value: number, t: Label) => string;
+}
+
 const SIZE_KEYS: SizeKey[] = ["body", "title", "menu"];
+const SPACING_KEYS: SpacingKey[] = ["line", "letter"];
 
 const RELOAD_DIM_MS = 420;
 const RELOAD_ANIM_MS = 650;
@@ -49,6 +65,11 @@ const SLIDER_ARIA_KEYS: Record<SizeKey, MessageKey> = {
 	menu: "menuSize",
 };
 
+const SPACING_LABEL_KEYS: Record<SpacingKey, MessageKey> = {
+	line: "lineSpacing",
+	letter: "letterSpacing",
+};
+
 const ICON_RELOAD = "refresh-cw";
 const ICON_TRASH = "trash-2";
 
@@ -64,12 +85,14 @@ export class FontideSettingTab extends PluginSettingTab {
 	private heroTopEl: HTMLElement | null = null;
 	private statusTextEl: HTMLElement | null = null;
 	private reloadButton: HTMLElement | null = null;
+	private boldDescEl: HTMLElement | null = null;
 	private timers = new Set<number>();
 	private saveTimer: number | undefined;
 
 	constructor(app: App, private plugin: FontidePlugin) {
 		super(app, plugin);
 		this.containerEl.addClass("fontide-settings");
+		if (requireApiVersion("1.13.0")) this.containerEl.addClass("fontide-grouped");
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -101,7 +124,9 @@ export class FontideSettingTab extends PluginSettingTab {
 					{
 						name: "",
 						searchable: false,
-						render: (setting) => this.renderCredit(this.hostRow(setting.settingEl), t),
+						render: (setting) => {
+							this.renderCredit(this.hostRow(setting.settingEl), t);
+						},
 					},
 				],
 			},
@@ -120,25 +145,29 @@ export class FontideSettingTab extends PluginSettingTab {
 	private defineRow(row: Row, t: Label): SettingDefinitionRender {
 		// Index both languages, so search works whichever one the app is in.
 		const keys = [row.name, ...(row.keywords ?? [])];
-		const aliases = keys.flatMap((key) => [messages.en[key], messages.ko[key]]);
+		const aliases = [...keys.map((key) => messages.en[key]), ...keys.map((key) => messages.ko[key])];
 		return {
 			name: t(row.name),
 			desc: row.desc,
 			aliases: [...new Set(aliases)],
 			visible: row.visible,
-			render: (setting) => row.build(this.hostRow(setting.settingEl)),
+			// Returns nothing: Obsidian calls a returned value as a cleanup function.
+			render: (setting) => {
+				row.build(this.hostRow(setting.settingEl, row.cls));
+			},
 		};
 	}
 
 	/** Empties a native setting row so a Fontide builder can draw into it. */
-	private hostRow(settingEl: HTMLElement): HTMLElement {
+	private hostRow(settingEl: HTMLElement, cls?: string): HTMLElement {
 		settingEl.empty();
 		settingEl.addClass("fontide-row");
+		if (cls) settingEl.addClass(cls);
 		return settingEl;
 	}
 
 	private render(): void {
-		this.clearTimers();
+		this.finishTimers();
 		const { containerEl } = this;
 		const t: Label = (key, params) => this.plugin.text(key, params);
 		containerEl.empty();
@@ -153,7 +182,7 @@ export class FontideSettingTab extends PluginSettingTab {
 	}
 
 	hide(): void {
-		this.clearTimers();
+		this.finishTimers();
 	}
 
 	private renderCard(grid: HTMLElement, delayCls: string, heading: string, rows: Row[]): HTMLElement {
@@ -168,11 +197,13 @@ export class FontideSettingTab extends PluginSettingTab {
 			{
 				name: "font",
 				keywords: ["actionChange", "actionReload", "actionClear", "previewKicker"],
+				cls: "fontide-row-font",
 				build: (parent) => this.renderFont(parent, t),
 			},
-			...SIZE_KEYS.map((key): Row => ({
-				name: SLIDER_ARIA_KEYS[key],
-				build: (parent) => this.renderBar(parent, key, t),
+			...this.bars().map((bar): Row => ({
+				name: bar.name,
+				cls: "fontide-row-bar",
+				build: (parent) => this.renderBar(parent, bar, t),
 			})),
 			{
 				name: "recentFonts",
@@ -186,7 +217,7 @@ export class FontideSettingTab extends PluginSettingTab {
 		const hero = parent.createEl("section", { cls: "fontide-card fontide-hero fontide-rise fontide-d1" });
 		this.renderFont(hero, t);
 		const bars = hero.createDiv({ cls: "fontide-bars" });
-		for (const key of SIZE_KEYS) this.renderBar(bars, key, t);
+		for (const bar of this.bars()) this.renderBar(bars, bar, t);
 		this.renderRecents(hero, t);
 	}
 
@@ -228,7 +259,9 @@ export class FontideSettingTab extends PluginSettingTab {
 		reload.createSpan({ cls: "fontide-flash" });
 		reload.onclick = () => {
 			void this.plugin.reloadWithNotice().then((ok) => {
-				if (ok) this.playReloadFeedback();
+				if (!ok) return;
+				this.playReloadFeedback();
+				this.syncBold();
 			});
 		};
 
@@ -263,30 +296,55 @@ export class FontideSettingTab extends PluginSettingTab {
 		this.syncPreview();
 	}
 
-	private renderBar(parent: HTMLElement, key: SizeKey, t: Label): void {
-		const limits = SIZE_LIMITS[key];
-		const value = this.plugin.config.sizes[key];
+	private bars(): Bar[] {
+		const sizes = SIZE_KEYS.map((key): Bar => ({
+			name: SLIDER_ARIA_KEYS[key],
+			label: SLIDER_LABEL_KEYS[key],
+			...SIZE_LIMITS[key],
+			step: 1,
+			get: () => this.plugin.config.sizes[key],
+			set: (next) => (this.plugin.config.sizes[key] = next),
+			format: (value) => `${value}px`,
+		}));
+		const spacing = SPACING_KEYS.map((key): Bar => ({
+			name: SPACING_LABEL_KEYS[key],
+			label: SPACING_LABEL_KEYS[key],
+			...SPACING_LIMITS[key],
+			get: () => this.plugin.config.spacing[key],
+			set: (next) => (this.plugin.config.spacing[key] = next),
+			format: (value, t) => {
+				if (value === SPACING_LIMITS[key].default) return t("spacingDefault");
+				return key === "line" ? (value / 100).toFixed(2) : `${value > 0 ? "+" : ""}${value}%`;
+			},
+		}));
+		return [...sizes, ...spacing];
+	}
+
+	private renderBar(parent: HTMLElement, bar: Bar, t: Label): void {
+		const value = bar.get();
 		const row = parent.createDiv({ cls: "fontide-bar-row" });
 		const head = row.createDiv({ cls: "fontide-bar-head" });
-		head.createSpan({ text: t(SLIDER_LABEL_KEYS[key]) });
-		const valEl = head.createSpan({ cls: "fontide-bar-value", text: `${value}px` });
+		head.createSpan({ text: t(bar.label) });
+		const valEl = head.createSpan({ cls: "fontide-bar-value", text: bar.format(value, t) });
 		const range = row.createEl("input", {
 			cls: "fontide-range",
 			attr: {
 				type: "range",
-				min: String(limits.min),
-				max: String(limits.max),
-				step: "1",
+				min: String(bar.min),
+				max: String(bar.max),
+				step: String(bar.step),
 				value: String(value),
-				"aria-label": t(SLIDER_ARIA_KEYS[key]),
+				"aria-label": t(bar.name),
+				"aria-valuetext": bar.format(value, t),
 			},
 		});
-		range.setCssProps({ "--fill": `${sliderFill(value, limits.min, limits.max)}%` });
+		range.setCssProps({ "--fill": `${sliderFill(value, bar.min, bar.max)}%` });
 		range.addEventListener("input", () => {
 			const next = Number(range.value);
-			this.plugin.config.sizes[key] = next;
-			valEl.textContent = `${next}px`;
-			range.setCssProps({ "--fill": `${sliderFill(next, limits.min, limits.max)}%` });
+			bar.set(next);
+			valEl.textContent = bar.format(next, t);
+			range.setAttribute("aria-valuetext", bar.format(next, t));
+			range.setCssProps({ "--fill": `${sliderFill(next, bar.min, bar.max)}%` });
 			this.syncPreview();
 			this.syncStatus(t);
 			this.plugin.refreshStyle();
@@ -312,6 +370,22 @@ export class FontideSettingTab extends PluginSettingTab {
 		return [
 			{ name: "baseWeight", build: (parent) => this.addSelectField(parent, t("baseWeight"), "base", t) },
 			{ name: "boldWeight", build: (parent) => this.addSelectField(parent, t("boldWeight"), "bold", t) },
+			{
+				name: "boldFile",
+				desc: this.boldDescription(t),
+				build: (parent) => {
+					this.boldDescEl = this.addSwitchField(
+						parent,
+						t("boldFile"),
+						this.boldDescription(t),
+						this.plugin.config.boldFile,
+						(next) => {
+							this.plugin.config.boldFile = next;
+							void this.reapplyFont();
+						}
+					);
+				},
+			},
 			{
 				name: "syntheticBold",
 				desc: t("syntheticBoldDescription"),
@@ -478,6 +552,8 @@ export class FontideSettingTab extends PluginSettingTab {
 		select.onchange = () => {
 			this.plugin.config.weights[key] = Number(select.value);
 			this.afterStyleChange();
+			// Another bold weight can mean another bold file.
+			if (key === "bold") void this.reapplyFont();
 		};
 	}
 
@@ -487,11 +563,11 @@ export class FontideSettingTab extends PluginSettingTab {
 		description: string,
 		checked: boolean,
 		onChange: (next: boolean) => void
-	): void {
+	): HTMLElement | null {
 		const field = card.createDiv({ cls: "fontide-field" });
 		const labelBox = field.createDiv({ cls: "fontide-field-label" });
 		labelBox.createDiv({ cls: "fontide-field-name", text: label });
-		if (description) labelBox.createDiv({ cls: "fontide-field-desc", text: description });
+		const descEl = description ? labelBox.createDiv({ cls: "fontide-field-desc", text: description }) : null;
 		const sw = field.createEl("button", {
 			cls: "fontide-switch",
 			attr: {
@@ -506,6 +582,22 @@ export class FontideSettingTab extends PluginSettingTab {
 			sw.setAttribute("aria-checked", next ? "true" : "false");
 			onChange(next);
 		};
+		return descEl;
+	}
+
+	private boldDescription(t: Label): string {
+		const { boldPath } = this.plugin;
+		return boldPath ? t("boldFileFound", { name: fileNameOf(boldPath) }) : t("boldFileMissing");
+	}
+
+	private syncBold(): void {
+		this.boldDescEl?.setText(this.boldDescription((key, params) => this.plugin.text(key, params)));
+	}
+
+	private async reapplyFont(): Promise<void> {
+		await this.plugin.applyFont();
+		await this.plugin.persist();
+		this.syncBold();
 	}
 
 	private async setEnabled(next: boolean): Promise<void> {
@@ -530,6 +622,8 @@ export class FontideSettingTab extends PluginSettingTab {
 		preview.setCssProps({
 			"--sample-body": `${cfg.sizes.body}px`,
 			"--sample-title": `${cfg.sizes.title}px`,
+			// Empty removes the property, which brings the stylesheet's own value back.
+			"--sample-line": cfg.spacing.line === SPACING_LIMITS.line.default ? "" : String(cfg.spacing.line / 100),
 		});
 		const dimmed = !cfg.enabled || !cfg.fontPath;
 		sample.toggleClass("is-dim", dimmed);
@@ -565,6 +659,7 @@ export class FontideSettingTab extends PluginSettingTab {
 	private scheduleSave(): void {
 		window.clearTimeout(this.saveTimer);
 		this.saveTimer = window.setTimeout(() => {
+			this.saveTimer = undefined;
 			void this.plugin.persist();
 		}, SAVE_DELAY_MS);
 	}
@@ -577,8 +672,13 @@ export class FontideSettingTab extends PluginSettingTab {
 		this.timers.add(id);
 	}
 
-	private clearTimers(): void {
-		window.clearTimeout(this.saveTimer);
+	/** Cancels animations, and writes a pending change now instead of dropping it. */
+	private finishTimers(): void {
+		if (this.saveTimer !== undefined) {
+			window.clearTimeout(this.saveTimer);
+			this.saveTimer = undefined;
+			void this.plugin.persist();
+		}
 		for (const id of this.timers) window.clearTimeout(id);
 		this.timers.clear();
 	}

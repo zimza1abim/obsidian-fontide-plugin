@@ -5,17 +5,24 @@ import { buildStylesheet, FONT_FAMILY } from "./style";
 const STYLE_ELEMENT_ID = "fontide-style";
 const STYLE_TAG = "style";
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
-const FACE_DESCRIPTORS: FontFaceDescriptors = { weight: "400", style: "normal", display: "swap" };
+const REGULAR_WEIGHT = "400";
+/** A range, so every bold weight the settings offer picks the bold file over synthesis. */
+const BOLD_WEIGHTS = "600 900";
+
+interface FaceSource {
+	resource: string;
+	weight: string;
+}
 
 interface Host {
-	face: FontFace | null;
+	faces: FontFace[];
 	sheet: CSSStyleSheet | null;
 	element: HTMLStyleElement | null;
 	css: string;
 }
 
 export type ApplyOutcome =
-	| { status: "applied" }
+	| { status: "applied"; bold: boolean }
 	| { status: "stale" }
 	| { status: "failed"; reason: "missing" | "load"; detail?: string };
 
@@ -28,8 +35,8 @@ function isLive(doc: Document): boolean {
 	return Boolean(doc.head && doc.defaultView && !doc.defaultView.closed);
 }
 
-function cssSource(resource: string): string {
-	return `url(${JSON.stringify(resource)})`;
+function makeFace(ctor: typeof FontFace, { resource, weight }: FaceSource): FontFace {
+	return new ctor(FONT_FAMILY, `url(${JSON.stringify(resource)})`, { weight, style: "normal", display: "swap" });
 }
 
 /**
@@ -42,7 +49,7 @@ function cssSource(resource: string): string {
 export class StyleRuntime {
 	private hosts = new Map<Document, Host>();
 	private css = "";
-	private resource = "";
+	private sources: FaceSource[] = [];
 	private revision = 0;
 	private disposed = false;
 
@@ -54,13 +61,14 @@ export class StyleRuntime {
 		return adapter;
 	}
 
-	async apply(settings: FontideSettings): Promise<ApplyOutcome> {
+	/** `boldPath` is the family's own bold file; without one the bold is synthesized. */
+	async apply(settings: FontideSettings, boldPath = ""): Promise<ApplyOutcome> {
 		const revision = ++this.revision;
 		if (!settings.enabled || !settings.fontPath) {
 			this.css = "";
 			if (!settings.fontPath) this.forgetFaces();
 			this.paintCss();
-			return { status: "applied" };
+			return { status: "applied", bold: false };
 		}
 
 		const vaultFs = this.vaultFs;
@@ -78,28 +86,38 @@ export class StyleRuntime {
 			return { status: "failed", reason: "missing" };
 		}
 
-		const resource = vaultFs.getResourcePath(settings.fontPath);
-		const source = cssSource(resource);
-		let probe: FontFace;
+		const sources: FaceSource[] = [
+			{ resource: vaultFs.getResourcePath(settings.fontPath), weight: REGULAR_WEIGHT },
+		];
+		const probes: FontFace[] = [];
 		try {
-			probe = new FontFace(FONT_FAMILY, source, FACE_DESCRIPTORS);
-			await probe.load();
+			const regular = makeFace(FontFace, sources[0]);
+			probes.push(await regular.load());
 		} catch (err) {
 			return { status: "failed", reason: "load", detail: describeError(err) };
 		}
+		if (boldPath) {
+			const bold: FaceSource = { resource: vaultFs.getResourcePath(boldPath), weight: BOLD_WEIGHTS };
+			try {
+				probes.push(await makeFace(FontFace, bold).load());
+				sources.push(bold);
+			} catch (err) {
+				console.warn(`Fontide: could not load ${boldPath}, synthesizing bold`, err);
+			}
+		}
 		if (revision !== this.revision || this.disposed) return { status: "stale" };
 
-		this.resource = resource;
+		this.sources = sources;
 		this.css = buildStylesheet(settings);
 		this.removeFaces();
-		await this.attachAll(revision, source, probe);
+		await this.attachAll(revision, probes);
 		if (revision !== this.revision) return { status: "stale" };
-		return { status: "applied" };
+		return { status: "applied", bold: sources.length > 1 };
 	}
 
 	/** Re-renders the rules with the current settings without reloading the face. */
 	refresh(settings: FontideSettings): void {
-		if (!this.resource) return;
+		if (this.sources.length === 0) return;
 		this.css = settings.enabled && settings.fontPath ? buildStylesheet(settings) : "";
 		this.paintCss();
 	}
@@ -108,12 +126,11 @@ export class StyleRuntime {
 	sync(): void {
 		if (this.disposed) return;
 		this.prune();
-		if (!this.resource || !this.css) return;
+		if (this.sources.length === 0 || !this.css) return;
 		const revision = this.revision;
-		const source = cssSource(this.resource);
 		for (const doc of this.gatherDocuments()) {
 			if (this.hosts.has(doc)) continue;
-			void this.attach(doc, revision, source);
+			void this.attach(doc, revision);
 		}
 	}
 
@@ -124,7 +141,7 @@ export class StyleRuntime {
 		for (const host of this.hosts.values()) this.detachCss(host);
 		this.hosts.clear();
 		this.css = "";
-		this.resource = "";
+		this.sources = [];
 	}
 
 	private gatherDocuments(): Document[] {
@@ -156,63 +173,57 @@ export class StyleRuntime {
 	private hostFor(doc: Document): Host {
 		let host = this.hosts.get(doc);
 		if (!host) {
-			host = { face: null, sheet: null, element: null, css: "" };
+			host = { faces: [], sheet: null, element: null, css: "" };
 			this.hosts.set(doc, host);
 		}
 		return host;
 	}
 
-	private async attachAll(revision: number, source: string, probe: FontFace): Promise<void> {
+	private async attachAll(revision: number, probes: FontFace[]): Promise<void> {
 		for (const doc of this.gatherDocuments()) {
 			if (revision !== this.revision) return;
 			const host = this.hostFor(doc);
-			let face: FontFace | null = null;
-			if (doc === document) {
-				face = probe;
-			} else {
-				face = await this.createFace(doc, source);
-			}
+			const faces = doc === document ? probes : await this.createFaces(doc);
 			if (revision !== this.revision) return;
-			host.face = face;
-			if (face) doc.fonts.add(face);
+			host.faces = faces;
+			for (const face of faces) doc.fonts.add(face);
 			this.writeCss(doc, host);
 		}
 	}
 
-	private async attach(doc: Document, revision: number, source: string): Promise<void> {
+	private async attach(doc: Document, revision: number): Promise<void> {
 		const host = this.hostFor(doc);
 		if (doc !== document) {
-			const face = await this.createFace(doc, source);
+			const faces = await this.createFaces(doc);
 			if (revision !== this.revision) return;
-			host.face = face;
-			if (face) doc.fonts.add(face);
+			host.faces = faces;
+			for (const face of faces) doc.fonts.add(face);
 		}
 		this.writeCss(doc, host);
 	}
 
-	private async createFace(doc: Document, source: string): Promise<FontFace | null> {
+	/** Empty when the window cannot load them, which makes writeCss fall back to @font-face rules. */
+	private async createFaces(doc: Document): Promise<FontFace[]> {
 		const win = doc.defaultView as (Window & { FontFace?: typeof FontFace }) | null;
 		const ctor = win?.FontFace;
-		if (!ctor) return null;
+		if (!ctor) return [];
 		try {
-			const face = new ctor(FONT_FAMILY, source, FACE_DESCRIPTORS);
-			await face.load();
-			return face;
+			return await Promise.all(this.sources.map((source) => makeFace(ctor, source).load()));
 		} catch {
-			return null;
+			return [];
 		}
 	}
 
 	private removeFaces(): void {
 		for (const [doc, host] of this.hosts) {
-			if (host.face) doc.fonts.delete(host.face);
-			host.face = null;
+			for (const face of host.faces) doc.fonts.delete(face);
+			host.faces = [];
 		}
 	}
 
 	private forgetFaces(): void {
 		this.removeFaces();
-		this.resource = "";
+		this.sources = [];
 	}
 
 	private paintCss(): void {
@@ -225,7 +236,7 @@ export class StyleRuntime {
 			host.css = "";
 			return;
 		}
-		const text = host.face ? this.css : `${this.fallbackFaceRule()}${this.css}`;
+		const text = host.faces.length > 0 ? this.css : `${this.fallbackFaceRules()}${this.css}`;
 		if (host.css === text && (host.sheet || host.element)) return;
 		const rules = this.ensureSheet(doc, host);
 		if (rules) {
@@ -264,19 +275,21 @@ export class StyleRuntime {
 
 	/**
 	 * A window without a usable FontFace constructor still gets the font
-	 * through an @font-face rule placed ahead of the rule block.
+	 * through @font-face rules placed ahead of the rule block.
 	 */
-	private fallbackFaceRule(): string {
-		if (!this.resource) return "";
-		return (
-			"@font-face {\n" +
-			`	font-family: "${FONT_FAMILY}";\n` +
-			`	src: url(${JSON.stringify(this.resource)});\n` +
-			"	font-weight: 400;\n" +
-			"	font-style: normal;\n" +
-			"	font-display: swap;\n" +
-			"}\n"
-		);
+	private fallbackFaceRules(): string {
+		return this.sources
+			.map(
+				({ resource, weight }) =>
+					"@font-face {\n" +
+					`	font-family: "${FONT_FAMILY}";\n` +
+					`	src: url(${JSON.stringify(resource)});\n` +
+					`	font-weight: ${weight};\n` +
+					"	font-style: normal;\n" +
+					"	font-display: swap;\n" +
+					"}\n"
+			)
+			.join("");
 	}
 
 	private ensureSheet(doc: Document, host: Host): CSSStyleSheet | null {
